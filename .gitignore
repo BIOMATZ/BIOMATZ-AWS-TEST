@@ -1,0 +1,12 @@
+# 제외할 FASTQ 파일
+original_1.fastq.gz
+original_2.fastq.gz
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
