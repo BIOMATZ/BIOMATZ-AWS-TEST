@@ -48,7 +48,10 @@ ap.add_argument("--qtrimq", type=int, default=10, help="BBDuk trimq (quality tri
 ap.add_argument("--entropy", type=float, default=0.90, help="BBDuk entropy 컷 (비활성화는 음수)")
 ap.add_argument("--maxns", type=int, default=0, help="BBDuk maxns (default 0)")
 ap.add_argument("--maq",   type=int, default=8, help="BBDuk minavgquality (default 8)")
+ap.add_argument("--threads", type=int, default=get_threads("15"), help="QC worker threads")
 args = ap.parse_args()
+if args.threads < 1:
+    ap.error("--threads must be positive")
 
 r1, r2 = args.r1, args.r2
 if not isfile(r1): sys.exit("[ERR] R1 not found: {0}".format(r1))
@@ -60,7 +63,7 @@ if s1 != s2:
 SAMPLE = s1
 
 OUT = args.outdir
-THREADS = get_threads("15")
+THREADS = args.threads
 
 # 디렉토리 설계
 QC_ROOT         = join(OUT, "1.QC")
@@ -88,6 +91,7 @@ af_stat = join(sdir, SAMPLE + ".txt")
 
 cmd = [
     args.bbduk,
+    "threads={0}".format(THREADS),
     "in1=" + r1, "in2=" + r2,
     "out1=" + af_r1, "out2=" + af_r2,
     "minlen={0}".format(args.minlen),
@@ -107,6 +111,7 @@ art_stat = join(sdir, SAMPLE + ".txt")
 
 cmd = [
     args.bbduk,
+    "threads={0}".format(THREADS),
     "in1=" + af_r1, "in2=" + af_r2,
     "out1=" + art_r1, "out2=" + art_r2,
     "ref=artifacts,phix", "k=31", "ordered", "cardinality",
@@ -124,6 +129,7 @@ qt_log = join(ldir, SAMPLE + ".log")
 
 cmd = [
     args.bbduk,
+    "threads={0}".format(THREADS),
     "in1=" + art_r1, "in2=" + art_r2,
     "out1=" + qt_r1, "out2=" + qt_r2,
     "qtrim=r", "trimq={0}".format(args.qtrimq),

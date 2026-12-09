@@ -12,6 +12,7 @@ CONDA_SH="${CONDA_SH:-/home/hrlee/mnt/efs/anaconda3/etc/profile.d/conda.sh}"
 QC_SCRIPT="${QC_SCRIPT:-/home/hrlee/mnt/efs/shj/shotgun_bbduk_fastqc.py}"
 BBDUK="${BBDUK:-/home/hrlee/bbmap/bbduk.sh}"
 SPADES_PATH="${SPADES_PATH:-/home/hrlee/mnt/efs/tools/SPAdes-3.15.5-Linux/bin/spades.py}"
+REUSE_SCRIPT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/reuse_assembly.py"
 
 [[ -f "$CONDA_SH" ]]  || { echo "❌ conda.sh 없음: $CONDA_SH" >&2; exit 1; }
 [[ -f "$QC_SCRIPT" ]] || { echo "❌ QC 스크립트 없음: $QC_SCRIPT" >&2; exit 1; }
@@ -73,6 +74,7 @@ python "${QC_SCRIPT}" \\
   --r2 "\${RAW_DIR}/\${SAMPLE}_2.fastq.gz" \\
   --outdir "\${OUT_DIR}" \\
   --bbduk "${BBDUK}" \\
+  --threads "\$THREADS" \\
   --minlen 90 --qtrimq 10 --entropy 0.90 --maxns 0 --maq 8
 rc=\$?; conda deactivate
 DT_QC=\$((SECONDS-S_QC)); echo "[QC][END]   \$(date '+%F %T') | elapsed=\$(HMS \$DT_QC) | rc=\$rc"
@@ -90,17 +92,24 @@ echo "[UNI][START] \$(date '+%F %T')]"
 
 conda activate unicycler
 UNI_OUT="\${OUT_DIR}/2.unicycler_output/\${SAMPLE}"
-mkdir -p "\$UNI_OUT"
+mkdir -p "\$(dirname -- "\$UNI_OUT")"
 
 SPADES_PATH="${SPADES_PATH}"
 [[ -x "\$SPADES_PATH" ]] || { echo "[ERR] spades.py not executable: \$SPADES_PATH"; conda deactivate; exit 127; }
 
 UNICYCLER_MODE="\${UNICYCLER_MODE:-normal}"   # conservative|normal|bold
-unicycler \\
-  -1 "\$CLEAN_R1" -2 "\$CLEAN_R2" \\
-  -o "\$UNI_OUT" --mode "\$UNICYCLER_MODE" \\
-  --threads "\$THREADS" \\
-  --spades_path "\$SPADES_PATH" --keep 3
+# Optional: set REUSE_ASSEMBLY_FROM to the output root of a previous full run.
+if [[ -n "\${REUSE_ASSEMBLY_FROM:-}" ]]; then
+  python "${REUSE_SCRIPT}" "\$REUSE_ASSEMBLY_FROM" "\$SAMPLE" "\$CLEAN_R1" "\$CLEAN_R2" \\
+    "\$UNI_OUT" "\$UNICYCLER_MODE" "\$THREADS" "\$SPADES_PATH"
+  echo "[UNI][REUSE] \$REUSE_ASSEMBLY_FROM"
+else
+  unicycler \\
+    -1 "\$CLEAN_R1" -2 "\$CLEAN_R2" \\
+    -o "\$UNI_OUT" --mode "\$UNICYCLER_MODE" \\
+    --threads "\$THREADS" \\
+    --spades_path "\$SPADES_PATH" --keep 3
+fi
 
 rc=\$?; conda deactivate
 DT_UNI=\$((SECONDS-S_UNI))
@@ -144,10 +153,9 @@ mkdir -p "\$PILON_DIR"
 # Round 1
 conda activate bwa-mem2
 samtools faidx "\$REF0"
-bwa-mem2 index "\$REF0"
-bwa-mem2 mem -t "\$THREADS_PIL" "\$REF0" "\$CLEAN_R1" "\$CLEAN_R2" \\
-  | samtools sort -@ "\$THREADS_PIL" -o "\${PILON_DIR}/pilon1.bam" -
-samtools index "\${PILON_DIR}/pilon1.bam"
+# Round 1 uses the same reads, reference and mapping options as step 3.
+cp --reflink=auto -- "\${WORK}/reads2contigs.bam" "\${PILON_DIR}/pilon1.bam"
+cp --reflink=auto -- "\${WORK}/reads2contigs.bam.bai" "\${PILON_DIR}/pilon1.bam.bai"
 conda deactivate
 
 conda activate pilon
